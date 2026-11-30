@@ -385,7 +385,7 @@ body.tab-bag .wrap{max-width:1180px}
 #woz .woz-svg{width:100%;max-width:680px;height:auto;margin:4px 0 10px}
 #woz .woz-tab{border-collapse:collapse;font-size:.88rem;min-width:320px}#woz .woz-tab th,#woz .woz-tab td{padding:5px 10px;border-bottom:1px solid #e3ebe5;text-align:left}
 #ge .ge-knoppen{display:flex;flex-wrap:wrap;gap:8px}#ge .ge-knoppen .actie{text-decoration:none}
-#ge .ge-kaart{width:100%;height:max(480px,calc(100vh - 170px));border:0;border-radius:10px;margin:14px 0 8px}
+#ge .ge-kaart{width:100%;height:max(620px,calc(100vh - 120px));border:0;border-radius:10px;margin:14px 0 8px}
 @media(max-width:700px){.hoofdtabs{flex-wrap:wrap}.hoofdtabs button{flex:1 1 30%}}
 .hoofdtabs button{white-space:nowrap}
 @media(max-width:1000px){.hoofdtabs button{padding:10px 6px;font-size:.84rem}}
@@ -919,7 +919,7 @@ body.tab-bag .wrap{max-width:1180px}
         <div class="bz-status" id="bz-status" hidden></div>
         <div id="bz-sam"></div>
         <div id="bz-verw" class="bz-verw"></div>
-        <div class="acties" id="bz-acties" hidden><button class="actie" type="button" id="bz-pdf" disabled title="Maakt de PDF en laat je kiezen waar je hem bewaart (bv. OneDrive)">📄 PDF van selectie opslaan (<span id="bz-pdfn">0</span>)</button><button class="actie licht" type="button" id="bz-od" disabled title="Rechtstreeks via de Microsoft-koppeling in een OneDrive-map zetten">☁️ Direct in OneDrive-map</button><button class="actie licht" type="button" id="bz-csv">⬇️ Download CSV (Excel)</button><button class="actie licht" type="button" id="bz-opnieuw" hidden>↻ Opnieuw (mislukte)</button></div>
+        <div class="acties" id="bz-acties" hidden><button class="actie" type="button" id="bz-pdf" disabled title="Maakt de PDF en laat je kiezen waar je hem bewaart (bv. OneDrive)">📄 PDF van selectie opslaan (<span id="bz-pdfn">0</span>)</button><button class="actie licht" type="button" id="bz-od" disabled title="Rechtstreeks via de Microsoft-koppeling in een OneDrive-map zetten">☁️ Direct in OneDrive-map</button><button class="actie licht" type="button" id="bz-kml" disabled title="Maakt een KML-bestand met de geselecteerde adressen, te openen in Google Earth">🌍 KML voor Google Earth</button><button class="actie licht" type="button" id="bz-csv">⬇️ Download CSV (Excel)</button><button class="actie licht" type="button" id="bz-opnieuw" hidden>↻ Opnieuw (mislukte)</button></div>
       </div>
       <div class="kaart bz-kaartblok"><div class="bz-kaarthint klein" id="bz-kaarthint" hidden><span>👆 Tik op een blok op de kaart om de labels van alle adressen in dat pand te zien.</span><label><input type="checkbox" id="bz-erbij"> optellen bij de huidige lijst</label></div><div id="bz-kaart" hidden></div></div>
       <div class="kaart"><div id="bz-tabel"><p class="klein">Nog niets gezocht.</p></div></div>
@@ -2313,6 +2313,7 @@ return {
   offerte:()=>offerteData(),
   projBewaar,
   huidig:()=>BAGhuidig(),
+  pandRing:()=>{const b=selB();return b?b.ring.map(c=>rd2wgs(c[0],c[1])):null},
   adres:()=>{const b=selB();return b?addrOf(b):''},
   samenvatting,
   pdfGegevens,
@@ -2872,7 +2873,7 @@ function voorstel(){
   return b;
 }
 function bzSelUi(){
-  const b=$('bz-pdf');if(b){b.disabled=!S.sel.size;$('bz-pdfn').textContent=S.sel.size}const od=$('bz-od');if(od)od.disabled=!S.sel.size;
+  const b=$('bz-pdf');if(b){b.disabled=!S.sel.size;$('bz-pdfn').textContent=S.sel.size}const od=$('bz-od');if(od)od.disabled=!S.sel.size;const km=$('bz-kml');if(km)km.disabled=!S.sel.size;
   const sa=$('bz-selall');if(sa){const v=S.vol.filter(r=>S.sel.has(r.weergave)).length;sa.checked=!!S.vol.length&&v===S.vol.length;sa.indeterminate=v>0&&v<S.vol.length}
 }
 function bzPdfDoc(){
@@ -2954,6 +2955,14 @@ function pdfKlaarVenster(f,r){
       el.textContent='Delen lukte niet ('+((e&&e.name)||'')+': '+((e&&e.message)||e)+'). Gebruik Downloaden en daarna het deel-icoon → Bewaar in Bestanden.'}};
 }
 /* selectie als PDF in OneDrive zetten (zelfde Microsoft-koppeling als 'Opslaan in OneDrive' bij de beslisschema's) */
+function bzKml(){
+  const rows=S.rij.filter(r=>S.sel.has(r.weergave)&&r.ll);
+  if(!rows.length){status('Geen geselecteerde adressen met een locatie.','err');return}
+  const pm=rows.map(r=>{const k=r.label&&r.label.klasse?String(r.label.klasse).trim():'';
+    const info=[r.weergave,k?'Label '+k:'Geen label',r.label&&r.label.geldigTot?'Geldig tot '+r.label.geldigTot:''].filter(Boolean).join(' | ');
+    return window.kmlPunt(r.ll,r.adres+(k?' ('+k+')':''),info)});
+  window.kmlBewaar(S.gebied||'selectie',pm);status(`KML gemaakt met ${rows.length} adressen. Open het bestand in Google Earth.`,'ok');
+}
 async function bzOneDrive(){
   const r=bzPdfDoc();if(!r)return;
   if(typeof upload!=='function'||typeof kiesMap!=='function'||typeof token!=='function'){status('OneDrive-koppeling niet geladen; de PDF wordt gedownload.','err');r.doc.save(r.naam);return}
@@ -3004,7 +3013,7 @@ function bind(){
   $('bz-go').onclick=()=>zoek(vrij());
   $('bz-q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();zoek(vrij())}});
   $('bz-q').addEventListener('input',()=>{delete $('bz-q').dataset.q});
-  $('bz-csv').onclick=csv;$('bz-pdf').onclick=bzPdf;$('bz-od').onclick=bzOneDrive;$('bz-opnieuw').onclick=opnieuw;
+  $('bz-csv').onclick=csv;$('bz-kml').onclick=bzKml;$('bz-pdf').onclick=bzPdf;$('bz-od').onclick=bzOneDrive;$('bz-opnieuw').onclick=opnieuw;
   try{const q=localStorage.getItem('ee_bz_q');if(q)$('bz-q').value=q}catch(e){}
   histRender();
 }
@@ -3102,6 +3111,7 @@ function earthToon(){
   const kant=[['noord',180],['oost',270],['zuid',0],['west',90]];
   el.innerHTML=`<p><b>${esc(h.adres)}</b></p>
     <div class="ge-knoppen"><a class="actie" href="${earthUrl(lat,lon,afst,0,65)}" target="_blank" rel="noopener">🌍 Open in Google Earth (3D, rond het pand draaien)</a></div>
+    <div class="ge-knoppen" style="margin-top:8px"><button class="actie licht" type="button" id="ge-kml">⬇ KML voor Google Earth (pand)</button></div>
     <p class="klein" style="margin:10px 0 4px">Direct de gevel bekijken vanaf:</p>
     <div class="ge-knoppen">${kant.map(([n,hd])=>`<a class="actie licht" href="${earthUrl(lat,lon,afst*0.8,hd,70)}" target="_blank" rel="noopener">${n==='noord'?'⬇':n==='oost'?'⬅':n==='zuid'?'⬆':'➡'} vanaf de ${n} (${n==='noord'?'N':n==='oost'?'O':n==='zuid'?'Z':'W'}-gevel)</a>`).join('')}
       <a class="actie licht" href="${earthUrl(lat,lon,afst*1.6,0,0)}" target="_blank" rel="noopener">⬇ Bovenaanzicht</a></div>
@@ -3109,12 +3119,26 @@ function earthToon(){
       <a class="actie licht" href="https://www.google.com/maps/@${lat.toFixed(6)},${lon.toFixed(6)},${Math.round(afst)}a,35y,0h,60t/data=!3m1!1e3" target="_blank" rel="noopener">🗺️ Google Maps 3D</a></div>
     <iframe class="ge-kaart" title="Luchtfoto Google Maps" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="https://maps.google.com/maps?q=${lat.toFixed(6)},${lon.toFixed(6)}&t=k&z=20&output=embed"></iframe>
     <p class="klein">Google Earth laat zich niet in een andere app insluiten; de knoppen openen Google Earth in een nieuw venster, gericht op het pand. Daar draai je met <b>Shift + slepen</b> (muis) of met twee vingers (tablet) om het pand. In de app zelf kun je ook het eigen 3D-model gebruiken (tab Pand analyse).</p>`;
+  const kb=$('ge-kml');if(kb)kb.onclick=()=>{const ring=window.BAG&&BAG.pandRing?BAG.pandRing():null;const pm=[];
+    if(ring&&ring.length)pm.push(kmlPolygon(ring,h.adres));pm.push(kmlPunt([lat,lon],h.adres,'Adres (pand)'));kmlBewaar(h.adres,pm)};
 }
 async function wozData(){const h=huidig();if(!h)return null;const d=await haalWoz(h);if(d.geen)return{adres:d.na.weergavenaam,waarden:[]};
   const o=d.wozObject||{};return{adres:d.na.weergavenaam,objnr:o.wozobjectnummer||null,grond:o.grondoppervlakte||null,
     perceel:(d.kadastraleObjecten||[]).map(p=>`${p.kadastraleGemeenteCode} ${p.kadastraleSectie} ${p.kadastraalPerceelNummer}`).join(', ')||null,
     waarden:(d.wozWaarden||[]).map(x=>({peildatum:x.peildatum,waarde:x.vastgesteldeWaarde})).sort((a,b)=>b.peildatum.localeCompare(a.peildatum)),
     link:'https://www.wozwaardeloket.nl/?search='+encodeURIComponent(d.na.weergavenaam)}}
+function kmlEsc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function kmlPolygon(ring,naam){const c=ring.map(([la,lo])=>`${lo.toFixed(7)},${la.toFixed(7)},0`);if(c.length&&c[0]!==c[c.length-1])c.push(c[0]);
+  return `<Placemark><name>${kmlEsc(naam)}</name><styleUrl>#pand</styleUrl><Polygon><tessellate>1</tessellate><outerBoundaryIs><LinearRing><coordinates>${c.join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`}
+function kmlPunt(ll,naam,beschrijving){return `<Placemark><name>${kmlEsc(naam)}</name>${beschrijving?`<description>${kmlEsc(beschrijving)}</description>`:''}<Point><coordinates>${ll[1].toFixed(7)},${ll[0].toFixed(7)},0</coordinates></Point></Placemark>`}
+function kmlBewaar(naam,placemarks){
+  const doc=`<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${kmlEsc(naam)}</name>\n<Style id="pand"><LineStyle><color>ff2e3d0b</color><width>2</width></LineStyle><PolyStyle><color>594ab53c</color></PolyStyle></Style>\n${placemarks.join('\n')}\n</Document></kml>`;
+  const blob=new Blob([doc],{type:'application/vnd.google-earth.kml+xml'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download=(String(naam||'erkend-energielabel').replace(/[^\w\- ]+/g,'').trim().slice(0,60).replace(/\s+/g,'_')||'energielabel')+'.kml';
+  document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+}
+window.kmlBewaar=kmlBewaar;window.kmlPunt=kmlPunt;window.kmlPolygon=kmlPolygon;
 function earthLinks(){const h=huidig();if(!h)return[];const[lat,lon]=h.cen||h.ll,afst=Math.max(60,(h.lengte||15)*4,(h.hoogte||8)*8);
   return[['Google Earth 3D (rond het pand draaien)',earthUrl(lat,lon,afst,0,65)],['Google Earth - vanaf de noordzijde',earthUrl(lat,lon,afst*0.8,180,70)],['Google Earth - vanaf de oostzijde',earthUrl(lat,lon,afst*0.8,270,70)],
     ['Google Earth - vanaf de zuidzijde',earthUrl(lat,lon,afst*0.8,0,70)],['Google Earth - vanaf de westzijde',earthUrl(lat,lon,afst*0.8,90,70)],['Google Earth - bovenaanzicht',earthUrl(lat,lon,afst*1.6,0,0)],
