@@ -107,6 +107,16 @@ html,body{max-width:100%;overflow-x:hidden}
 body:not(.zoom-mag){touch-action:pan-y}
 #app,#app *{min-width:0;overflow-wrap:anywhere}
 #app img,#app video{max-width:100%}
+#fotoGroot{position:fixed;inset:0;z-index:10000;background:#000;display:flex;flex-direction:column;color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
+#fotoGroot .fg-top{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
+#fotoGroot .fg-top .fg-t{flex:1;min-width:0;font-size:14px;line-height:1.3}
+#fotoGroot .fg-top .fg-t b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#fotoGroot button{width:auto;min-height:44px;min-width:44px;margin:0;padding:0 12px;background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;font-size:20px;flex:0 0 auto}
+#fotoGroot .fg-vlak{flex:1;min-height:0;position:relative;overflow:hidden}
+#fotoGroot .fg-vlak img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;transform-origin:0 0;will-change:transform}
+#fotoGroot .fg-nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(0,0,0,.45)}
+#fotoGroot .fg-l{left:10px}#fotoGroot .fg-r{right:10px}
+#fotoGroot .fg-onder{padding:8px 12px calc(10px + env(safe-area-inset-bottom));text-align:center;font-size:13px;color:#cfd8d2;min-height:20px}
 </style>
 </head>
 <body>
@@ -393,7 +403,7 @@ function controleerAfspraken() {
 function meldingenAan() {
   if ("Notification" in window) Notification.requestPermission().then(() => render());
 }
-const APP_VERSIE = "26-11 agenda straat nr";
+const APP_VERSIE = "17-12 foto vergroten";
 const WOLKK = `<svg viewBox="0 0 24 16" width="20" height="13" role="img" aria-label="OneDrive" style="vertical-align:-1px"><title>OneDrive</title><path fill="#0a7cd8" d="M19.4 6.2A6.5 6.5 0 0 0 7 4.3 5 5 0 0 0 5.2 14H19a4 4 0 0 0 .4-7.8z"/></svg>`;
 const WOLKR = `<svg viewBox="0 0 24 16" width="20" height="13" role="img" aria-label="Geen foto's op OneDrive" style="vertical-align:-1px"><title>Geen foto's op OneDrive</title><path fill="#dc2626" d="M19.4 6.2A6.5 6.5 0 0 0 7 4.3 5 5 0 0 0 5.2 14H19a4 4 0 0 0 .4-7.8z"/></svg>`;
 const WOLK = `<svg viewBox="0 0 24 16" width="26" height="17" role="img" aria-label="Staat op OneDrive" style="vertical-align:middle"><title>Staat op OneDrive</title><path fill="#0a7cd8" d="M19.4 6.2A6.5 6.5 0 0 0 7 4.3 5 5 0 0 0 5.2 14H19a4 4 0 0 0 .4-7.8z"/></svg>`;
@@ -1134,32 +1144,148 @@ async function fotosToevoegen(ev, cId, aId) {
 
 /* Foto delen via het deelmenu van de telefoon (op iPhone staat daar AirDrop tussen). Pakt de foto van het toestel,
    of van OneDrive als die hier al is weggehaald. */
+/* Volledige foto ophalen: van dit toestel, of anders uit OneDrive (na uploaden staat alleen het mini-voorbeeld nog op het toestel) */
+async function fotoVolBytes(f, metAlert = true) {
+  if (f.data || f.blob) return await fotoBytes(f);
+  const fout = m => { if (metAlert) alert(m); throw new Error(m); };
+  if (!f.uploaded) return fout("Deze foto is niet meer op dit toestel en nog niet op OneDrive.");
+  let odId = f.onedriveId;
+  if (!odId) {
+    const c = findC(f.complexId), a = c && findA(c, f.adresId);
+    if (!c) return fout("Deze foto hoort bij een complex dat niet meer in de app staat.");
+    const pad = a ? adresMapOD(c, a) : mapVan(c);
+    const pathEnc = [...pad.split("/"), f.naam].map(encodeURIComponent).join("/");
+    const item = await graph(`/me/drive/root:/${pathEnc}`, {}, true);
+    odId = item && item.id;
+    if (odId) { f.onedriveId = odId; await fotoPut(f); }
+  }
+  if (!odId) return fout("Deze foto is op OneDrive niet gevonden.");
+  const t = await token(true);
+  const r = await fetch(`https://graph.microsoft.com/v1.0/me/drive/items/${odId}/content`, { headers: { Authorization: "Bearer " + t } });
+  if (!r.ok) throw new Error("OneDrive gaf " + r.status);
+  return await r.arrayBuffer();
+}
+
+/* ===== FOTO VERGROTEN: tik op een foto; knijpen of dubbeltikken om in te zoomen ===== */
+let FG = null;
+async function fotoGroot(id) {
+  const f0 = FOTOS.find(x => x.id === id);
+  if (!f0) return;
+  const lijst = FOTOS.filter(x => x.adresId === f0.adresId).sort((x, y) => x.createdAt - y.createdAt);
+  fotoGrootSluit();
+  const el = document.createElement("div");
+  el.id = "fotoGroot"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true");
+  el.innerHTML = `<div class="fg-top"><div class="fg-t"><b id="fgNaam"></b><span id="fgNr"></span></div><button id="fgDeel" aria-label="Deel foto">📤</button><button id="fgX" aria-label="Sluiten">✕</button></div>
+    <div class="fg-vlak" id="fgVlak"><img id="fgImg" alt=""><button class="fg-nav fg-l" id="fgP" aria-label="Vorige foto">‹</button><button class="fg-nav fg-r" id="fgN" aria-label="Volgende foto">›</button></div>
+    <div class="fg-onder" id="fgOnder"></div>`;
+  document.body.appendChild(el);
+  FG = { el, lijst, i: Math.max(0, lijst.findIndex(x => x.id === id)), url: null, s: 1, x: 0, y: 0, laad: 0 };
+  el.querySelector("#fgX").onclick = fotoGrootSluit;
+  el.querySelector("#fgP").onclick = e => { e.stopPropagation(); fgGa(-1); };
+  el.querySelector("#fgN").onclick = e => { e.stopPropagation(); fgGa(1); };
+  el.querySelector("#fgDeel").onclick = () => fotoDeel(FG.lijst[FG.i].id);
+  fgGebaren(el.querySelector("#fgVlak"));
+  document.addEventListener("keydown", fgToets);
+  fgToon();
+}
+function fotoGrootSluit() {
+  if (!FG) return;
+  if (FG.url) URL.revokeObjectURL(FG.url);
+  FG.el.remove(); FG = null;
+  document.removeEventListener("keydown", fgToets);
+}
+function fgToets(e) { if (!FG) return; if (e.key === "Escape") fotoGrootSluit(); else if (e.key === "ArrowLeft") fgGa(-1); else if (e.key === "ArrowRight") fgGa(1); }
+function fgGa(d) { if (!FG) return; const n = FG.i + d; if (n < 0 || n >= FG.lijst.length) return; FG.i = n; fgToon(); }
+function fgZet() { const img = FG && FG.el.querySelector("#fgImg"); if (img) img.style.transform = `translate(${FG.x}px,${FG.y}px) scale(${FG.s})`; }
+function fgBegrens() {
+  const v = FG.el.querySelector("#fgVlak"), w = v.clientWidth, h = v.clientHeight;
+  FG.s = Math.min(6, Math.max(1, FG.s));
+  if (FG.s === 1) { FG.x = 0; FG.y = 0; return; }
+  FG.x = Math.min(0, Math.max(w - w * FG.s, FG.x)); FG.y = Math.min(0, Math.max(h - h * FG.s, FG.y));
+}
+async function fgToon() {
+  const f = FG.lijst[FG.i], img = FG.el.querySelector("#fgImg"), onder = FG.el.querySelector("#fgOnder");
+  FG.s = 1; FG.x = 0; FG.y = 0; fgZet();
+  FG.el.querySelector("#fgNaam").textContent = f.naam || "Foto";
+  FG.el.querySelector("#fgNr").textContent = `Foto ${FG.i + 1} van ${FG.lijst.length}`;
+  FG.el.querySelector("#fgP").style.visibility = FG.i > 0 ? "visible" : "hidden";
+  FG.el.querySelector("#fgN").style.visibility = FG.i < FG.lijst.length - 1 ? "visible" : "hidden";
+  if (FG.url) { URL.revokeObjectURL(FG.url); FG.url = null; }
+  const zet = buf => { const u = URL.createObjectURL(new Blob([buf], { type: "image/jpeg" })); if (FG.url) URL.revokeObjectURL(FG.url); FG.url = u; img.src = u; };
+  if (f.duim) zet(f.duim); else img.removeAttribute("src");
+  const mijn = ++FG.laad;
+  onder.textContent = f.data || f.blob ? "" : "Volledige foto ophalen uit OneDrive…";
+  try {
+    const buf = await fotoVolBytes(f, false);
+    if (!FG || FG.laad !== mijn) return;
+    zet(buf);
+    onder.textContent = "Knijp of dubbeltik om in te zoomen";
+  } catch (e) {
+    if (!FG || FG.laad !== mijn) return;
+    onder.textContent = (f.duim ? "Alleen het kleine voorbeeld is beschikbaar. " : "") + "Volledige foto laden lukt niet: " + (e && e.message ? e.message : e);
+  }
+}
+/* knijpen = zoomen, slepen = verschuiven (als ingezoomd) of vegen naar vorige/volgende, dubbeltik = in/uit zoomen */
+function fgGebaren(v) {
+  let start = null, laatsteTik = 0;
+  const pt = (t, r) => ({ x: t.clientX - r.left, y: t.clientY - r.top });
+  v.addEventListener("touchstart", e => {
+    if (e.target.closest("button")) return;
+    const r = v.getBoundingClientRect();
+    if (e.touches.length === 2) {
+      const a = pt(e.touches[0], r), b = pt(e.touches[1], r);
+      start = { knijp: true, d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, s: FG.s, x: FG.x, y: FG.y };
+    } else if (e.touches.length === 1) {
+      const a = pt(e.touches[0], r);
+      start = { knijp: false, px: a.x, py: a.y, x: FG.x, y: FG.y, t: Date.now(), bewogen: false };
+    }
+    e.preventDefault();
+  }, { passive: false });
+  v.addEventListener("touchmove", e => {
+    if (!start || !FG) return;
+    const r = v.getBoundingClientRect();
+    if (start.knijp && e.touches.length === 2) {
+      const a = pt(e.touches[0], r), b = pt(e.touches[1], r);
+      const s = Math.min(6, Math.max(1, start.s * Math.hypot(a.x - b.x, a.y - b.y) / start.d));
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      FG.x = mx - (start.mx - start.x) * s / start.s; FG.y = my - (start.my - start.y) * s / start.s; FG.s = s;
+      fgBegrens(); fgZet();
+    } else if (!start.knijp && e.touches.length === 1) {
+      const a = pt(e.touches[0], r), dx = a.x - start.px, dy = a.y - start.py;
+      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) start.bewogen = true;
+      if (FG.s > 1) { FG.x = start.x + dx; FG.y = start.y + dy; fgBegrens(); fgZet(); }
+      else start.dx = dx;
+    }
+    e.preventDefault();
+  }, { passive: false });
+  v.addEventListener("touchend", e => {
+    if (!start || !FG) return;
+    if (start.knijp) { if (e.touches.length === 0) start = null; return; }
+    if (FG.s === 1 && Math.abs(start.dx || 0) > 60) { fgGa(start.dx < 0 ? 1 : -1); start = null; return; }
+    if (!start.bewogen && Date.now() - start.t < 300) {
+      const nu = Date.now();
+      if (nu - laatsteTik < 320) {   /* dubbeltik */
+        if (FG.s > 1) { FG.s = 1; FG.x = 0; FG.y = 0; }
+        else { const s = 2.5; FG.x = start.px - start.px * s; FG.y = start.py - start.py * s; FG.s = s; fgBegrens(); }
+        fgZet(); laatsteTik = 0;
+      } else laatsteTik = nu;
+    }
+    start = null;
+  });
+  /* computer: dubbelklik en scrollwiel */
+  v.addEventListener("dblclick", e => { if (e.target.closest("button")) return; const r = v.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+    if (FG.s > 1) { FG.s = 1; FG.x = 0; FG.y = 0; } else { FG.s = 2.5; FG.x = px - px * 2.5; FG.y = py - py * 2.5; fgBegrens(); } fgZet(); });
+  v.addEventListener("wheel", e => { e.preventDefault(); const r = v.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+    const s = Math.min(6, Math.max(1, FG.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+    FG.x = px - (px - FG.x) * s / FG.s; FG.y = py - (py - FG.y) * s / FG.s; FG.s = s; fgBegrens(); fgZet(); }, { passive: false });
+}
+
 async function fotoDeel(id) {
   const f = FOTOS.find(x => x.id === id);
   if (!f) return;
   if (!navigator.canShare) return alert("Delen wordt op dit toestel niet ondersteund. Open de app in Safari op je iPhone.");
   try {
-    let bytes;
-    if (f.data || f.blob) {
-      bytes = await fotoBytes(f);
-    } else {
-      if (!f.uploaded) return alert("Deze foto is niet meer op dit toestel en nog niet op OneDrive.");
-      let odId = f.onedriveId;
-      if (!odId) {
-        const c = findC(f.complexId), a = c && findA(c, f.adresId);
-        if (!c) return alert("Deze foto hoort bij een complex dat niet meer in de app staat.");
-        const pad = a ? adresMapOD(c, a) : mapVan(c);
-        const pathEnc = [...pad.split("/"), f.naam].map(encodeURIComponent).join("/");
-        const item = await graph(`/me/drive/root:/${pathEnc}`, {}, true);
-        odId = item && item.id;
-        if (odId) { f.onedriveId = odId; await fotoPut(f); }
-      }
-      if (!odId) return alert("Deze foto is op OneDrive niet gevonden.");
-      const t = await token(true);
-      const r = await fetch(`https://graph.microsoft.com/v1.0/me/drive/items/${odId}/content`, { headers: { Authorization: "Bearer " + t } });
-      if (!r.ok) throw new Error("OneDrive gaf " + r.status);
-      bytes = await r.arrayBuffer();
-    }
+    const bytes = await fotoVolBytes(f, false);
     const file = new File([bytes], f.naam || "foto.jpg", { type: "image/jpeg" });
     if (!navigator.canShare({ files: [file] })) return alert("Deze foto kan op dit toestel niet worden gedeeld.");
     await navigator.share({ files: [file], title: f.naam });
@@ -2518,7 +2644,7 @@ function vAdres(c, a) {
     const u = bron ? URL.createObjectURL(bron) : ""; if (u) URLS.push(u);
     h += `<div class="rij">
       <input type="checkbox" data-foto="${f.id}" ${SEL.has(f.id) ? "checked" : ""} aria-label="selecteer foto" onchange="selZet('${f.id}',this.checked)">
-      ${u ? `<img src="${u}" alt="">` : `<div style="width:64px;height:64px;display:flex;align-items:center;justify-content:center;font-size:26px;background:#eef2ef;border-radius:8px">☁️</div>`}
+      ${u ? `<img src="${u}" alt="Foto ${esc(f.naam)} vergroten" style="cursor:zoom-in" onclick="fotoGroot('${f.id}')">` : `<div role="button" aria-label="Foto vergroten" onclick="fotoGroot('${f.id}')" style="width:64px;height:64px;display:flex;align-items:center;justify-content:center;font-size:26px;background:#eef2ef;border-radius:8px;cursor:zoom-in">☁️</div>`}
       <div class="info"><div>${esc(f.naam)}</div>
         <div class="klein-tekst">${f.uploaded ? WOLK : "⏳ Nog niet op OneDrive"}${!f.uploaded && f.pogingen ? ` · ${f.pogingen}× geprobeerd` : ""}</div>
         ${!f.uploaded && f.fout ? `<div class="klein-tekst" style="color:#b91c1c">⚠️ ${esc(f.fout)}</div>` : ""}</div>
